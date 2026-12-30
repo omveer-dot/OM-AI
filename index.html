@@ -61,6 +61,17 @@ h1{margin-top:8px}h1 span{background:linear-gradient(90deg,#8b93ff,#c9a8ff);-web
 @media print{nav{display:none}main{margin:0}}
 @media print{th{background:#fff!important}.noprint,#filterNote,#msg{display:none!important}.wide{overflow:visible!important;white-space:normal}}
 .wide{overflow:auto}
+#start{background:var(--card);border:1px solid var(--line);border-radius:28px;padding:36px;margin-top:16px}
+#start h2{font-size:28px;margin:8px 0 0}
+#drop{border:2px dashed #4f5590;border-radius:16px;text-align:center;padding:36px 16px;margin-bottom:16px}
+#drop.over{border-color:var(--acc);background:rgba(111,180,255,.08)}
+#drop b{display:block;font-size:19px}#drop p{margin:6px auto 18px}
+#picked{border:1px solid rgba(80,220,160,.25);background:rgba(80,220,160,.07);border-radius:14px;padding:14px 18px;margin-bottom:16px;overflow-wrap:anywhere}
+#picked span{color:#6ee7b7;display:block}#picked small{color:var(--mute);display:block}
+@media(max-width:760px){#start{padding:20px}}
+nav{background:#0e0e11}
+nav button{padding:14px 16px;border-radius:14px;font-size:16px}
+nav button::before{content:attr(data-icon);display:inline-block;width:28px}
 </style>
 </head>
 <body>
@@ -258,7 +269,6 @@ $('askForm').onsubmit=async e=>{
 };
 sample=async(prompt,{tools=[]}={})=>{
   let code='';try{code=sessionStorage.getItem('omcode')||''}catch(e){}
-  code=code||window.prompt('Enter your OM AI access code')||'';
   const call=async body=>{
     const r=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json','x-app-password':code},body:JSON.stringify(body)});
     const d=await r.json().catch(()=>({error:'The server did not reply properly. Check api/ask.js in GitHub, or try again.'}));
@@ -318,18 +328,19 @@ const pages=['Overview','Create Dashboard','My Dashboards','AI Assistant','Multi
 const controls=$('val').closest('.row'),kpis=$('kpis'),insights=$('insights').closest('.card'),grid=q('.grid'),records=$('table').closest('.card');
 const hero=el('<section></section>');hero.append(...[...$('start').children].slice(0,3));
 const saved=el('<div class="card"><h2>My dashboards</h2><p>Saved only in this browser, including the data.</p><button id="keep" class="need">Save current dashboard</button><div id="list"></div></div>');
-const multi=el('<div class="card"><h2>Multi-AI Centre</h2><p><b>Ask OM AI</b>: uses Gemini or Groq, whichever key is set in Vercel. <b>Claude</b>: not connected.</p><p><b>ChatGPT</b>: not connected.</p><p><b>Gemini</b>: needs GEMINI_API_KEY.</p><p>Connecting these needs separate hosting with a secure backend for API keys.</p></div>');
+const multi=el('<div class="card"><h2>Multi-AI Centre</h2><p>Tick Deep analysis in Ask OM AI to have connected AIs check each other. With one AI, it checks its own work.</p><div id="status">Checking connections…</div></div>');
 const report=el('<div class="card"><h2>Reports</h2><div class="row noprint"><label>Report <select id="rtype"></select></label><button id="rcsv" class="need">Download CSV</button><button id="rprint" class="need">Print / Save PDF</button></div><h2 id="rtitle" style="margin-top:18px"></h2><p id="rnote"></p><div class="wide"><table id="rtable"></table></div></div>');
 report.append($('save'));$('save').className='need noprint';$('save').textContent='Download all data';
 controls.classList.add('noprint');
 $('start').querySelector('.row').after($('pasteBox'));
-const layout=[[hero,'0'],[$('ai'),'03'],[$('start'),'1'],[$('msg'),'0123456'],[controls,'156',1],[$('filterNote'),'015',1],[kpis,'015',1],[insights,'56',1],[grid,'15',1],[records,'5',1],[saved,'2'],[report,'6']];
+const layout=[[hero,'0'],[$('ai'),'03'],[$('start'),'1'],[$('msg'),'0123456'],[controls,'156',1],[$('filterNote'),'015',1],[kpis,'015',1],[insights,'56',1],[grid,'15',1],[records,'5',1],[saved,'2'],[report,'6'],[multi,'4']];
 layout.forEach(([e,t,need])=>{e.dataset.t=t;if(need)e.classList.add('need');main.append(e)});
 $('dash').remove&&main.append($('dash'));$('dash').style.display='none';
 document.body.classList.add('nodata');
 const nav=el('<nav aria-label="Workspace"><strong>OM AI</strong></nav>');
 const go=i=>{layout.forEach(([e])=>e.classList.toggle('off',!e.dataset.t.includes(i)));[...nav.querySelectorAll('button')].forEach(b=>+b.dataset.i===i?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(i===6)makeReport();scrollTo(0,0)};
-pages.forEach((p,i)=>{if(i===4)return;const b=el('<button></button>');b.dataset.i=i;b.textContent=p;b.onclick=()=>go(i);nav.append(b)});
+fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:'list'})}).then(r=>r.json()).then(d=>{if(!d.providers)throw 0;multi.querySelector('#status').replaceChildren(...['Gemini','Groq','Claude','ChatGPT'].map(n=>{const p=el('<p></p>');p.textContent=n+': '+(d.providers.includes(n)?'key added':'not connected');return p}))}).catch(()=>{multi.querySelector('#status').textContent='Could not check the connections.'});
+pages.forEach((p,i)=>{const b=el('<button></button>');b.dataset.i=i;b.dataset.icon='◈▦▤✧◎◫▧'[i];b.textContent=p;b.onclick=()=>go(i);nav.append(b)});
 document.body.prepend(nav);q('header').remove();
 $('attach').onclick=()=>$('file').click();
 $('q').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('askForm').requestSubmit()}};
@@ -406,6 +417,21 @@ $('rcsv').onclick=()=>{
   const safe=c=>{const x=String(c);return /^[=+\-@\t\r]/.test(x)&&!/^[+-][\d,.]+%?$/.test(x)?"'"+x:x};
   downloads.save({filename:$('rtype').value.replace(/[^a-z]+/gi,'-')+'.csv',data:'\ufeff'+Papa.unparse([current.head,...current.body].map(r=>r.map(safe)))});
 };
+})();
+</script>
+<script>
+(()=>{
+const row=$('start').querySelector('.row');
+row.insertAdjacentHTML('beforebegin','<div style="font-size:34px" aria-hidden="true">▦</div><h2>Create your dashboard</h2><p>Start by selecting a data file from your computer.</p><div id="drop"><div style="font-size:34px" aria-hidden="true">⇧</div><b>Choose your data file</b><p>Drag it here, or browse. Supported: Excel (.xlsx) and CSV, up to 10 MB.</p><button type="button" class="primary" id="browse">Browse files</button></div><div id="picked" hidden><span>Selected file</span><div id="pname"></div><small id="psize"></small></div>');
+const label=$('file').closest('label');$('start').append($('file'));label.remove();
+$('browse').onclick=()=>$('file').click();
+const read=$('file').onchange;
+$('file').onchange=e=>{const f=e.target.files[0];if(f){$('picked').hidden=false;$('pname').textContent=f.name;$('psize').textContent=(f.size/1024).toFixed(1)+' KB'}return read(e)};
+const drop=$('drop');
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');$('file').onchange({target:{files:e.dataTransfer.files,value:''}})};
+['demo','use','clear'].forEach(i=>$(i).addEventListener('click',()=>$('picked').hidden=true));
 })();
 </script>
 </body>

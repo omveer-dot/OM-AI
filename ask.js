@@ -6,12 +6,19 @@ const PROVIDERS = {
   ChatGPT: ['OPENAI_API_KEY', 'https://api.openai.com/v1/chat/completions', 'OPENAI_MODEL', ''],
 };
 
+const hits = new Map();
+
 module.exports = async (req, res) => {
   const fail = (status, error) => res.status(status).json({ error });
   const env = process.env;
   if (req.method !== 'POST') return fail(405, 'Use POST.');
-  if (!env.APP_PASSWORD) return fail(500, 'APP_PASSWORD is not set in Vercel.');
-  if (req.headers['x-app-password'] !== env.APP_PASSWORD) return fail(401, 'Wrong access code.');
+  // Public access: a basic per-visitor limit. It resets when Vercel restarts the function.
+  const who = String(req.headers['x-forwarded-for'] || 'unknown').split(',')[0];
+  const now = Date.now();
+  const recent = (hits.get(who) || []).filter((t) => now - t < 600000);
+  if (recent.length >= 60) return fail(429, 'Too many questions. Please wait a few minutes.');
+  if (hits.size > 5000) hits.clear();
+  hits.set(who, [...recent, now]);
 
   // A provider is ready when it has a key and a model name.
   const ready = Object.keys(PROVIDERS).filter((n) => {
