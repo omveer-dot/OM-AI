@@ -67,7 +67,7 @@ h1{margin-top:8px}h1 span{background:linear-gradient(90deg,#8b93ff,#c9a8ff);-web
 
 <section id="start">
 <p class="eyebrow">YOUR DATA. YOUR INTELLIGENCE.</p><h1>Think beyond<br><span>the numbers.</span></h1>
-<p>Add a spreadsheet and get totals, charts and findings in seconds. No formulas needed. Your file is read on your device.</p>
+<p>Add a spreadsheet and get totals, charts and findings in seconds. No formulas needed. Your file is read on your device. If you ask the AI, your question, column names and the data needed to answer are sent to an AI provider.</p>
 <div class="row">
 <label class="btn primary">Upload CSV or Excel<input class="file" type="file" id="file" accept=".csv,.xlsx"></label>
 <button id="demo">Try sample data</button>
@@ -251,10 +251,31 @@ $('askForm').onsubmit=async e=>{
   try{
     const res=await sample(prompt,{...(rows.length?{tools}:{}),cache:false,onText:({text})=>$('answer').textContent=text});
     $('answer').textContent=res.text;history_.push({q,a:res.text.slice(0,500)});$('q').value='';
-  }catch(err){$('answer').textContent=err.code==='rate_limited'?'Too many requests. Wait a little and try again.':err.code==='not_granted'?'AI access was not allowed, so the assistant is off for now.':'The AI could not answer. Please try again.'}
+  }catch(err){$('answer').textContent=err.message}
   $('ask').disabled=false;
 };
-window.claude?.use('sample').then(s=>{if(s){sample=s;$('ai').hidden=false}});
+sample=async(prompt,{tools=[]}={})=>{
+  let code='';try{code=sessionStorage.getItem('omcode')||''}catch(e){}
+  code=code||window.prompt('Enter your OM AI access code')||'';
+  const messages=[{role:'user',content:prompt}];
+  const defs=tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.inputSchema}}));
+  for(let step=0;step<6;step++){
+    const r=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json','x-app-password':code},body:JSON.stringify({messages,tools:defs.length?defs:undefined})});
+    const d=await r.json().catch(()=>({error:'Backend not found. Check that api/ask.js is in GitHub.'}));
+    if(!r.ok){if(r.status===401)try{sessionStorage.removeItem('omcode')}catch(e){}throw new Error(d.error)}
+    try{sessionStorage.setItem('omcode',code)}catch(e){}
+    const m=d.message;
+    if(!m.tool_calls?.length)return {text:m.content||'No answer was returned.'};
+    messages.push(m);
+    for(const c of m.tool_calls){
+      let out;
+      try{out=tools.find(t=>t.name===c.function.name).execute(JSON.parse(c.function.arguments||'{}'))}catch(e){out={error:e.message}}
+      messages.push({role:'tool',tool_call_id:c.id,content:JSON.stringify(out)});
+    }
+  }
+  throw new Error('The request took too many steps. Try a simpler question.');
+};
+$('ai').hidden=false;
 downloads={async save({filename,data}){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}};$('save').hidden=false;
 </script>
 <script>
@@ -265,7 +286,7 @@ const pages=['Overview','Create Dashboard','My Dashboards','AI Assistant','Multi
 const controls=$('val').closest('.row'),kpis=$('kpis'),insights=$('insights').closest('.card'),grid=q('.grid'),records=$('table').closest('.card');
 const hero=el('<section></section>');hero.append(...[...$('start').children].slice(0,3));
 const saved=el('<div class="card"><h2>My dashboards</h2><p>Saved only in this browser, including the data.</p><button id="keep" class="need">Save current dashboard</button><div id="list"></div></div>');
-const multi=el('<div class="card"><h2>Multi-AI Centre</h2><p><b>Claude</b>: not connected.</p><p><b>ChatGPT</b>: not connected.</p><p><b>Gemini</b>: not connected.</p><p>Connecting these needs separate hosting with a secure backend for API keys.</p></div>');
+const multi=el('<div class="card"><h2>Multi-AI Centre</h2><p><b>Ask OM AI</b>: uses Gemini or Groq, whichever key is set in Vercel. <b>Claude</b>: not connected.</p><p><b>ChatGPT</b>: not connected.</p><p><b>Gemini</b>: needs GEMINI_API_KEY.</p><p>Connecting these needs separate hosting with a secure backend for API keys.</p></div>');
 const report=el('<div class="card"><h2>Reports</h2><p>Download your data as CSV here. For a PDF, use your browser’s Print option and choose Save as PDF.</p></div>');
 report.append($('save'));
 $('start').querySelector('.row').after($('pasteBox'));
