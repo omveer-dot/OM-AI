@@ -59,6 +59,8 @@ h1{margin-top:8px}h1 span{background:linear-gradient(90deg,#8b93ff,#c9a8ff);-web
 .off,.nodata .need{display:none!important}
 @media(max-width:760px){main{margin:0;padding:16px}nav{position:static;width:auto;flex-direction:row;padding:10px;border:0}nav strong{margin:4px 8px}}
 @media print{nav{display:none}main{margin:0}}
+@media print{th{background:#fff!important}.noprint,#filterNote,#msg{display:none!important}.wide{overflow:visible!important;white-space:normal}}
+.wide{overflow:auto}
 </style>
 </head>
 <body>
@@ -287,16 +289,17 @@ const controls=$('val').closest('.row'),kpis=$('kpis'),insights=$('insights').cl
 const hero=el('<section></section>');hero.append(...[...$('start').children].slice(0,3));
 const saved=el('<div class="card"><h2>My dashboards</h2><p>Saved only in this browser, including the data.</p><button id="keep" class="need">Save current dashboard</button><div id="list"></div></div>');
 const multi=el('<div class="card"><h2>Multi-AI Centre</h2><p><b>Ask OM AI</b>: uses Gemini or Groq, whichever key is set in Vercel. <b>Claude</b>: not connected.</p><p><b>ChatGPT</b>: not connected.</p><p><b>Gemini</b>: needs GEMINI_API_KEY.</p><p>Connecting these needs separate hosting with a secure backend for API keys.</p></div>');
-const report=el('<div class="card"><h2>Reports</h2><p>Download your data as CSV here. For a PDF, use your browser’s Print option and choose Save as PDF.</p></div>');
-report.append($('save'));
+const report=el('<div class="card"><h2>Reports</h2><div class="row noprint"><label>Report <select id="rtype"></select></label><button id="rcsv" class="need">Download CSV</button><button id="rprint" class="need">Print / Save PDF</button></div><h2 id="rtitle" style="margin-top:18px"></h2><p id="rnote"></p><div class="wide"><table id="rtable"></table></div></div>');
+report.append($('save'));$('save').className='need noprint';$('save').textContent='Download all data';
+controls.classList.add('noprint');
 $('start').querySelector('.row').after($('pasteBox'));
-const layout=[[hero,'0'],[$('ai'),'03'],[$('start'),'1'],[$('msg'),'0123456'],[controls,'15',1],[$('filterNote'),'015',1],[kpis,'015',1],[insights,'56',1],[grid,'15',1],[records,'5',1],[saved,'2'],[multi,'4'],[report,'6']];
+const layout=[[hero,'0'],[$('ai'),'03'],[$('start'),'1'],[$('msg'),'0123456'],[controls,'156',1],[$('filterNote'),'015',1],[kpis,'015',1],[insights,'56',1],[grid,'15',1],[records,'5',1],[saved,'2'],[report,'6']];
 layout.forEach(([e,t,need])=>{e.dataset.t=t;if(need)e.classList.add('need');main.append(e)});
 $('dash').remove&&main.append($('dash'));$('dash').style.display='none';
 document.body.classList.add('nodata');
 const nav=el('<nav aria-label="Workspace"><strong>OM AI</strong></nav>');
-const go=i=>{layout.forEach(([e])=>e.classList.toggle('off',!e.dataset.t.includes(i)));[...nav.querySelectorAll('button')].forEach((b,n)=>n===i?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));scrollTo(0,0)};
-pages.forEach((p,i)=>{const b=el('<button></button>');b.textContent=p;b.onclick=()=>go(i);nav.append(b)});
+const go=i=>{layout.forEach(([e])=>e.classList.toggle('off',!e.dataset.t.includes(i)));[...nav.querySelectorAll('button')].forEach(b=>+b.dataset.i===i?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(i===6)makeReport();scrollTo(0,0)};
+pages.forEach((p,i)=>{if(i===4)return;const b=el('<button></button>');b.dataset.i=i;b.textContent=p;b.onclick=()=>go(i);nav.append(b)});
 document.body.prepend(nav);q('header').remove();
 $('attach').onclick=()=>$('file').click();
 $('q').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('askForm').requestSubmit()}};
@@ -305,6 +308,74 @@ const write=l=>{try{localStorage.setItem('omai',JSON.stringify(l));return true}c
 const list=()=>{const l=read();$('list').replaceChildren(...l.map((d,i)=>{const r=el('<div class="row" style="margin-top:10px"><button></button><button>Delete</button></div>'),[open,del]=r.children;open.textContent=d.name;open.onclick=()=>{load([d.cols,...d.rows]);restore(d.state);go(1)};del.onclick=()=>{l.splice(i,1);write(l);list()};return r}))};
 $('keep').onclick=()=>{if(!rows.length)return;const l=read();l.push({name:$('barTitle').textContent+' · '+new Date().toLocaleString('en-IN'),cols,rows:rows.map(r=>r.map(show)),state:state()});if(write(l)){list();say('Dashboard saved.')}};
 list();go(0);
+})();
+</script>
+<script>
+(()=>{
+const types=['Executive summary','Performance by category','Top and bottom 5','ABC (Pareto) analysis','Monthly trend (MoM and YoY)','Column statistics','Data quality'];
+$('rtype').replaceChildren(...types.map(t=>new Option(t)));
+let current=null;
+const pct=(a,b)=>b?fmt(a/b*100)+'%':'–';
+const change=(n,p)=>p===undefined||p===0?'–':(n>=p?'+':'')+fmt((n-p)/Math.abs(p)*100)+'%';
+function build(type){
+  const data=filter?rows.filter(r=>show(r[filter.col]).trim().toLowerCase()===filter.value.toLowerCase()):rows;
+  const v=+$('val').value,g=+$('grp').value,name=v<0?'Records':cols[v],by=cols[g];
+  const amount=r=>v<0?1:(num(r[v])||0);
+  const sum=key=>{const m=new Map;data.forEach(r=>{const k=key(r);if(k===null)return;const x=m.get(k)||[0,0];x[0]+=amount(r);x[1]++;m.set(k,x)});return[...m]};
+  const groups=sum(r=>show(r[g]).trim()||'Blank').sort((a,b)=>b[1][0]-a[1][0]);
+  const total=groups.reduce((t,x)=>t+x[1][0],0),positive=total>0&&groups.every(x=>x[1][0]>=0);
+  const share=n=>positive?pct(n,total):'–';
+  const months=dateCol<0?[]:sum(r=>{const d=date(r[dateCol]);return d?d.toISOString().slice(0,7):null}).sort();
+  const full=(x,i)=>[i+1,x[0],fmt(x[1][0]),x[1][1],fmt(x[1][0]/x[1][1]),share(x[1][0])];
+  const head=['Rank',by,name,'Records','Average','Share'];
+  const empty=data.flat().filter(x=>show(x).trim()==='').length;
+  const repeats=data.length-new Set(data.map(r=>JSON.stringify(r))).size;
+  if(type===types[0]){
+    const body=[['Total '+name,fmt(total)],['Records',data.length],['Average per record',fmt(total/data.length)],[by+' categories',groups.length],['Highest '+by,`${groups[0][0]} (${fmt(groups[0][1][0])})`],['Lowest '+by,`${groups.at(-1)[0]} (${fmt(groups.at(-1)[1][0])})`]];
+    if(positive)body.push(['Share of top 3',pct(groups.slice(0,3).reduce((t,x)=>t+x[1][0],0),total)]);
+    if(months.length>1){const [p,n]=months.slice(-2);body.push([`Latest month (${n[0]}) vs ${p[0]}`,change(n[1][0],p[1][0])])}
+    body.push(['Empty cells',empty],['Repeated rows',repeats]);
+    return {head:['Measure','Value'],body,note:'Check that the latest month is complete before comparing.'};
+  }
+  if(type===types[1])return {head,body:groups.map(full)};
+  if(type===types[2]){
+    const all=groups.map(full),low=all.slice(Math.max(5,all.length-5)).reverse();
+    return {head:['List',...head],body:[...all.slice(0,5).map(r=>['Top',...r]),...low.map(r=>['Bottom',...r])]};
+  }
+  if(type===types[3]){
+    if(!positive)return {note:'ABC analysis needs a positive total and no negative categories.'};
+    let run=0;
+    return {head:['Class',by,name,'Share','Cumulative'],body:groups.map(x=>{const before=run/total;run+=x[1][0];return [before<.8?'A':before<.95?'B':'C',x[0],fmt(x[1][0]),share(x[1][0]),pct(run,total)]}),note:'A = categories making up about the first 80%, B = the next 15%, C = the rest.'};
+  }
+  if(type===types[4]){
+    if(!months.length)return {note:'This report needs a date column.'};
+    const m=new Map(months.map(x=>[x[0],x[1][0]]));
+    const shift=(k,n)=>{const d=new Date(k+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-n);return d.toISOString().slice(0,7)};
+    return {head:['Month',name,'Records','MoM change','YoY change'],body:months.map(([k,x])=>[k,fmt(x[0]),x[1],change(x[0],m.get(shift(k,1))),change(x[0],m.get(shift(k,12)))]),note:'A dash means there is no earlier figure to compare with. Part months can look low.'};
+  }
+  if(type===types[5]){
+    return {head:['Column','Count','Total','Average','Median','Minimum','Maximum'],body:nums.map(i=>{const a=data.map(r=>num(r[i])).filter(n=>!isNaN(n)).sort((x,y)=>x-y);if(!a.length)return [cols[i],0,'–','–','–','–','–'];const t=a.reduce((x,y)=>x+y,0),h=a.length>>1;return [cols[i],a.length,fmt(t),fmt(t/a.length),fmt(a.length%2?a[h]:(a[h-1]+a[h])/2),fmt(a[0]),fmt(a.at(-1))]})};
+  }
+  return {head:['Column','Filled','Empty','Complete','Different values'],body:cols.map((c,i)=>{const f=data.map(r=>show(r[i]).trim()).filter(x=>x!=='');return [c,f.length,data.length-f.length,pct(f.length,data.length),new Set(f).size]}),note:`Repeated rows: ${repeats}.`};
+}
+window.makeReport=()=>{
+  const type=$('rtype').value,t=$('rtable');t.replaceChildren();current=null;
+  if(!rows.length){$('rtitle').textContent='';$('rnote').textContent='Upload data in Create Dashboard to build reports.';return}
+  const r=build(type);
+  $('rtitle').textContent=type;
+  $('rnote').textContent=[r.note,filter?`Filtered to ${cols[filter.col]} = ${filter.value}.`:'',`Generated ${new Date().toLocaleDateString('en-IN')}.`].filter(Boolean).join(' ');
+  if(!r.body)return;
+  current=r;
+  [r.head,...r.body].forEach((cells,i)=>{const tr=t.insertRow();cells.forEach(c=>{const x=document.createElement(i?'td':'th');x.textContent=c;tr.append(x)})});
+};
+$('rtype').onchange=makeReport;
+['val','grp'].forEach(i=>$(i).addEventListener('change',makeReport));
+$('rprint').onclick=()=>window.print();
+$('rcsv').onclick=()=>{
+  if(!current||!rows.length)return say('There is no report table to download.');
+  const safe=c=>{const x=String(c);return /^[=+\-@\t\r]/.test(x)&&!/^[+-][\d,.]+%?$/.test(x)?"'"+x:x};
+  downloads.save({filename:$('rtype').value.replace(/[^a-z]+/gi,'-')+'.csv',data:'\ufeff'+Papa.unparse([current.head,...current.body].map(r=>r.map(safe)))});
+};
 })();
 </script>
 </body>
