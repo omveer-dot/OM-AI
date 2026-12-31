@@ -72,6 +72,18 @@ h1{margin-top:8px}h1 span{background:linear-gradient(90deg,#8b93ff,#c9a8ff);-web
 nav{background:#0e0e11}
 nav button{padding:14px 16px;border-radius:14px;font-size:16px}
 nav button::before{content:attr(data-icon);display:inline-block;width:28px}
+@media(prefers-reduced-motion:no-preference){
+body::before{animation:drift 24s ease-in-out infinite alternate}
+main>:not(.off){animation:rise .55s ease both}
+.card,button,.btn{transition:transform .2s,border-color .2s,box-shadow .2s}
+.kpis .card:hover,button:not(:disabled):hover,.btn:hover{transform:translateY(-2px);border-color:var(--acc);box-shadow:0 8px 24px rgba(80,140,255,.22)}
+h1 span{background-image:linear-gradient(90deg,#6fb4ff,#c9a8ff,#ffab5e,#6fb4ff);background-size:300% 100%;animation:flow 8s linear infinite}
+#drop>div{animation:float 2.4s ease-in-out infinite}
+}
+@keyframes drift{to{transform:scale(1.12)}}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}}
+@keyframes flow{to{background-position:300% 0}}
+@keyframes float{50%{transform:translateY(-8px)}}
 </style>
 </head>
 <body>
@@ -330,14 +342,14 @@ const hero=el('<section></section>');hero.append(...[...$('start').children].sli
 const saved=el('<div class="card"><h2>My dashboards</h2><p>Saved only in this browser, including the data.</p><button id="keep" class="need">Save current dashboard</button><div id="list"></div></div>');
 const multi=el('<div class="card"><h2>Multi-AI Centre</h2><p>Tick Deep analysis in Ask OM AI to have connected AIs check each other. With one AI, it checks its own work.</p><div id="status">Checking connections…</div></div>');
 const report=el('<div class="card"><h2>Reports</h2><div class="row noprint"><label>Report <select id="rtype"></select></label><button id="rcsv" class="need">Download CSV</button><button id="rprint" class="need">Print / Save PDF</button></div><h2 id="rtitle" style="margin-top:18px"></h2><p id="rnote"></p><div class="wide"><table id="rtable"></table></div></div>');
-report.append($('save'));$('save').className='need noprint';$('save').textContent='Download all data';
+{const sv=$('save');report.append(sv);sv.className='need noprint';sv.textContent='Download all data'}
 controls.classList.add('noprint');
 $('start').querySelector('.row').after($('pasteBox'));
 const layout=[[hero,'0'],[$('ai'),'03'],[$('start'),'1'],[$('msg'),'0123456'],[controls,'156',1],[$('filterNote'),'015',1],[kpis,'015',1],[insights,'56',1],[grid,'15',1],[records,'5',1],[saved,'2'],[report,'6'],[multi,'4']];
 layout.forEach(([e,t,need])=>{e.dataset.t=t;if(need)e.classList.add('need');main.append(e)});
 $('dash').remove&&main.append($('dash'));$('dash').style.display='none';
 document.body.classList.add('nodata');
-const nav=el('<nav aria-label="Workspace"><strong>OM AI</strong></nav>');
+const nav=el('<nav aria-label="Workspace"><strong>OM AI <small style="font-size:11px;color:var(--mute)">v2</small></strong></nav>');
 const go=i=>{layout.forEach(([e])=>e.classList.toggle('off',!e.dataset.t.includes(i)));[...nav.querySelectorAll('button')].forEach(b=>+b.dataset.i===i?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(i===6)makeReport();scrollTo(0,0)};
 fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:'list'})}).then(r=>r.json()).then(d=>{if(!d.providers)throw 0;multi.querySelector('#status').replaceChildren(...['Gemini','Groq','Claude','ChatGPT'].map(n=>{const p=el('<p></p>');p.textContent=n+': '+(d.providers.includes(n)?'key added':'not connected');return p}))}).catch(()=>{multi.querySelector('#status').textContent='Could not check the connections.'});
 pages.forEach((p,i)=>{const b=el('<button></button>');b.dataset.i=i;b.dataset.icon='◈▦▤✧◎◫▧'[i];b.textContent=p;b.onclick=()=>go(i);nav.append(b)});
