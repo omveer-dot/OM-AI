@@ -42,10 +42,11 @@ aside{overflow-y:auto}aside>*{flex-shrink:0}#find,select,#panel input{font:inher
 .on{border-color:#6fb4ff;background:#163256}.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:left}.cards button{padding:18px}.cards b{display:block;font-size:19px}
 #panel img,.msg img{max-width:100%;border-radius:12px}#signin{position:fixed;inset:0;z-index:20;background:#060812f2;display:grid;place-content:center;gap:10px;text-align:center;padding:20px}
 #signin input{font:inherit;color:inherit;background:#12141d;border:1px solid #2a3050;border-radius:10px;padding:10px}#signin[hidden]{display:none}
+#photobar[hidden]{display:none}#photobar img{height:64px;vertical-align:middle;margin-right:10px}
 </style></head><body>
 <aside><strong>OM AI</strong><button id="new">＋ New chat</button><button id="chats" class="side">💬 Chats</button><button id="models" class="side">🧠 AI Models</button><button id="websearch" class="side">🌐 Web Search</button><button id="files" class="side">📁 My Files</button><button id="images" class="side">🖼️ Image Studio</button><button id="code" class="side">⌨️ Code Studio</button><button id="voice" class="side">🎙️ Voice Assistant</button><input id="find" placeholder="Search chats…" aria-label="Search chats"><div id="recent"></div><button id="all" class="side">🕘 Show all history</button><button id="premium" class="side premium">✨ Premium Dashboard</button><button id="notebook" class="side">📓 Notebook</button><button id="library" class="side">📚 Library</button></aside><canvas id="stars" aria-hidden="true"></canvas><div id="panel" hidden></div><form id="signin" hidden><h1>Welcome to OM AI</h1><input id="uname" placeholder="Your name" required maxlength="30" aria-label="Name"><input id="uage" type="number" min="5" max="120" placeholder="Your age" required aria-label="Age"><button>Start</button><small>Asked once. Saved in this browser and shared with the AI to personalise replies.</small></form>
 <main><div id="log" aria-live="polite"></div>
-<form id="form"><button type="button" id="add" aria-label="Attach Excel or CSV">＋</button><input type="file" id="file" accept=".csv,.xlsx,.pdf,.docx,.txt" hidden><textarea id="q" rows="2" placeholder="Ask OM AI anything…" aria-label="Message"></textarea><button id="send">Send</button><button type="button" id="stop" hidden>Stop</button></form>
+<div id="photobar" class="msg" hidden></div><form id="form"><button type="button" id="add" aria-label="Attach Excel or CSV">＋</button><input type="file" id="file" accept=".csv,.xlsx,.pdf,.docx,.txt,image/jpeg,image/png,image/webp" hidden><textarea id="q" rows="2" placeholder="Ask OM AI anything…" aria-label="Message"></textarea><button id="send">Send</button><button type="button" id="stop" hidden>Stop</button></form>
 <div id="file-note">Attach Excel or CSV with ＋. Questions and the data needed to answer are sent to AI providers. Check important figures.</div></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -60,7 +61,7 @@ let chat,cols=[],rows=[],busy=false;
 const read=()=>{try{return JSON.parse(localStorage.getItem('omchats')||'[]')}catch(e){return[]}};
 function save(){
   if(!chat.items.length)return;
-  const all=[{...chat,cols,rows:rows.length<=3000?rows.map(r=>r.map(show)):[]},...read().filter(c=>c.id!==chat.id)].slice(0,30);
+  const all=[{...chat,items:chat.items.map(({image,...i})=>i),cols,rows:rows.length<=3000?rows.map(r=>r.map(show)):[]},...read().filter(c=>c.id!==chat.id)].slice(0,30);
   while(all.length){try{localStorage.setItem('omchats',JSON.stringify(all));break}catch(e){all.pop()}}
   recents();
 }
@@ -75,6 +76,7 @@ function recents(){
   $('all').textContent=showAll?'🕘 Show less':`🕘 Show all history (${list.length})`;
 }
 function open(c){
+  if(typeof setPhoto==='function')setPhoto('');
   chat={id:c?.id||Date.now(),title:c?.title||'',items:c?.items||[],doc:c?.doc,file:c?.file};cols=c?.cols||[];rows=c?.rows||[];
   $('log').replaceChildren();
   if(!chat.items.length){const h=el('div');h.id='hero';h.append(el('h1','',`Hello, ${user().name||'there'}.`),el('p','','Your intelligence partner is ready.'));
@@ -127,6 +129,7 @@ function sample(){csv('Date,Product,Region,Sales\n05/10/2026,Notebook,North,1250
 $('add').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f||busy)return;chat.file=f.name;
+  if(f.type.startsWith('image/'))return await attachPhoto(f);
   if(f.size>10e6)return add({role:'ai',text:'This file is over 10 MB. Try a smaller one.'});
   try{
     if(/\.csv$/i.test(f.name))return csv(await f.text(),f.name);
@@ -169,7 +172,7 @@ function make(a){
 }
 const base={measure:{type:'string'},group_by:{type:'string',description:'a column name, or "month"'},filter_column:{type:'string'},filter_value:{type:'string'}};
 const def=(name,description,properties)=>({type:'function',function:{name,description,parameters:{type:'object',properties}}});
-const tools=[def('calculate','Exact grouped totals. measure is a numeric column or "count".',base),
+const tools=[def('create_image','Create a picture, poster, logo concept or design when the person asks for one. Write a rich, detailed English prompt covering subject, style, colours, lighting and composition.',{prompt:{type:'string'},shape:{type:'string',enum:['square','wide','tall']}}),def('calculate','Exact grouped totals. measure is a numeric column or "count".',base),
   def('show_dashboard','Show a dashboard in the chat. Only when the person asks for a dashboard or chart.',{...base,chart:{type:'string',enum:['bar','line','doughnut']},top:{type:'number'}}),
   def('show_report','Show a report table. Only when the person asks for a report or table.',{...base,report:{type:'string',enum:['category','top_bottom','abc','monthly','statistics','quality']}})];
 let stopper,searching=false;
@@ -178,7 +181,27 @@ async function api(body){
   const d=await r.json().catch(()=>({error:'The server did not reply.'}));
   if(!r.ok)throw new Error(d.error);return d;
 }
+let photo='';
+function setPhoto(src){
+  photo=src;$('photobar').hidden=!src;$('photobar').replaceChildren();
+  $('q').placeholder=src?'Batao photo mein kya badalna hai…':'Ask OM AI anything…';
+  if(!src)return;
+  const im=el('img'),x=el('button','','✕ Photo hatao');im.src=src;im.alt='Attached photo';x.onclick=()=>setPhoto('');
+  $('photobar').append(im,'Photo lagi hai. Badlaav likho aur Send dabao. ',x);
+}
+const shrink=src=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1280/Math.max(im.width,im.height)),c=el('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.88))};im.onerror=no;im.src=src});
+async function attachPhoto(f){
+  if(!(user().age>=18))return add({role:'ai',text:'Photo editing sirf 18+ users ke liye hai. Aap likh kar nayi image banwa sakte ho.'});
+  const url=URL.createObjectURL(f);
+  try{setPhoto(await shrink(url))}catch(e){add({role:'ai',text:'Ye photo khul nahi payi. JPG ya PNG try karo.'})}
+  URL.revokeObjectURL(url);
+}
 async function answer(q){
+  if(photo){
+    const d=await api({image:q,photo});
+    setPhoto(await shrink(d.image));
+    return {role:'ai',text:'🎨 Lo, edit ho gayi. Aur badlaav chahiye to likho. Download kar lena, ye history mein save nahi hoti.',image:d.image};
+  }
   const {providers}=await api({provider:'list'});
   const pref=localStorage.getItem('ommodel')||'Groq';providers.sort((a,b)=>(b===pref)-(a===pref));
   const u=user(),useNotes=localStorage.getItem('omuse')==='1';
@@ -204,9 +227,10 @@ async function answer(q){
         for(const c of m.tool_calls){
           let out;
           try{const a=JSON.parse(c.function.arguments||'{}'),n=c.function.name;
+            if(n==='create_image'){const d=await api({image:a.prompt,shape:a.shape});return {role:'ai',text:'🎨 Aapki image taiyaar hai. Download kar lo, ye history mein save nahi hoti.',image:d.image,blocks:[]}}
             if(n==='calculate'){const r=group(a);out={total:r.total,records:r.records,results:r.list.slice(0,40)}}
             else{const b=make({...a,kind:n==='show_dashboard'?'dashboard':'report'});blocks.push(b);out={shown:b.title,rows:b.body.slice(0,20)}}
-          }catch(e){out={error:e.message}}
+          }catch(e){if(c.function.name==='create_image')return {role:'ai',text:'Image nahi ban payi: '+e.message,blocks:[]};out={error:e.message}}
           facts.push(out);messages.push({role:'tool',tool_call_id:c.id,content:JSON.stringify(out)});
         }
       }
@@ -269,7 +293,13 @@ async function readDoc(f){
 }
 $('files').onclick=()=>{const g=el('div','grid');read().filter(c=>c.file).forEach(c=>{const k=el('button','',c.file);k.onclick=()=>{$('panel').hidden=true;open(c)};g.append(k)});const u=el('button','premium','Upload a file');u.onclick=()=>{$('panel').hidden=true;$('add').click()};panel('📁 My Files',u,g.children.length?g:el('p','','No files yet.'))};
 $('models').onclick=async()=>{const box=el('div','grid');panel('🧠 AI Models',box);box.textContent='Checking…';try{const {providers}=await api({provider:'list'});box.replaceChildren(...providers.map(n=>{const k=el('button',(localStorage.getItem('ommodel')||'Groq')===n?'on':'',n+': key added');k.onclick=()=>{localStorage.setItem('ommodel',n);$('models').onclick()};return k}))}catch(e){box.textContent=e.message}};
-$('images').onclick=()=>{const t=el('textarea'),b=el('button','premium','Generate image');t.placeholder='Describe the picture…';b.onclick=async()=>{const p=t.value.trim();if(!p||busy)return;busy=true;b.textContent='🚂 Making…';try{const d=await api({image:p});add({role:'user',text:'Image: '+p});add({role:'ai',text:'Your image is ready.',image:d.image});$('panel').hidden=true}catch(e){b.textContent=e.message}busy=false};panel('🖼️ Image Studio',t,b)};
+$('images').onclick=()=>{
+  const t=el('textarea'),style=el('select'),shape=el('select'),b=el('button','premium','Generate image'),state=el('p');t.rows=4;t.placeholder='Kuch bhi crazy socho… jaise: a tiger made of neon glass in a flooded Delhi street';
+  [['No style',''],['Photo-real','ultra realistic photography, cinematic lighting'],['3D render','glossy 3D render, studio lighting'],['Surreal / crazy','surreal dreamlike concept art, impossible shapes, vivid colours'],['Cyberpunk','cyberpunk, neon, rain, high detail'],['Poster','bold graphic poster design, strong composition'],['Logo concept','minimal flat vector logo concept, plain background'],['Fashion design','fashion design concept, detailed fabric, studio backdrop'],['Interior design','interior design visualisation, natural light']].forEach(([l,v])=>{const o=el('option','',l);o.value=v;style.append(o)});
+  [['square','Square'],['wide','Wide (banner)'],['tall','Tall (story)']].forEach(([v,l])=>{const o=el('option','',l);o.value=v;shape.append(o)});
+  b.onclick=async()=>{const p=t.value.trim();if(!p||busy)return;busy=true;b.disabled=true;state.textContent='🚂 Image ban rahi hai…';
+    try{const d=await api({image:[p,style.value].filter(Boolean).join(', '),shape:shape.value});add({role:'user',text:'Image: '+p});add({role:'ai',text:'🎨 Aapki image taiyaar hai. Download kar lo, ye history mein save nahi hoti.',image:d.image});$('panel').hidden=true}catch(e){state.textContent=e.message}busy=false;b.disabled=false};
+  const row=el('div','chips');row.append(style,shape,b);panel('🖼️ Image Studio',t,row,state)};
 $('code').onclick=()=>{const lang=el('select'),t=el('textarea'),row=el('div','chips');['JavaScript','Python','HTML','SQL','Java','C++','Excel formula'].forEach(l=>lang.append(el('option','',l)));t.rows=10;t.placeholder='Paste code, or describe what to build…';
   [['Generate','Write code for'],['Explain','Explain this code simply'],['Debug','Find and fix the bugs in']].forEach(([l,p])=>{const k=el('button','',l);k.onclick=()=>{if(!t.value.trim())return;$('panel').hidden=true;ask(`${p} (${lang.value}):\n${t.value}`)};row.append(k)});
   const dl=el('button','','Download');dl.onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([t.value]));a.download='om-ai-code.txt';a.click()};row.append(dl);panel('⌨️ Code Studio',lang,t,row)};
